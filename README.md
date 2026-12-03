@@ -179,8 +179,8 @@ The PostgreSQL 16 Testcontainers API suite uses dynamic datasource configuration
 ordinary application login for migration and runtime access. It checks committed rows, scalar
 round trips, generated keys, constraints, rollback, unavailable connections, unchanged work after
 exact and changed-payload duplicates, and competing submissions for the same Batch ID.
-Container tests follow the backend lifecycle and skip when Docker is absent; skipped tests are
-not PostgreSQL validation. There is no H2 fallback.
+Container tests follow the backend lifecycle and require a running Docker daemon. There is no H2
+fallback.
 
 Capacity tests override `BATCH_MAX_ACCOUNTS` to `5000` and check acceptance at the limit,
 rejection at `5001`, and rollback after a final-account write failure.
