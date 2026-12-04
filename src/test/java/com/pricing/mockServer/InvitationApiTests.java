@@ -1,6 +1,7 @@
 package com.pricing.mockServer;
 
 import java.util.List;
+import java.util.UUID;
 
 import com.pricing.invitation.InvitationAuthentication;
 import jakarta.servlet.http.Cookie;
@@ -9,9 +10,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -38,6 +42,9 @@ class InvitationApiTests {
 	@Autowired
 	private MockMvc mockMvc;
 
+	@Value("${invitation-store.datasource.url}")
+	private String invitationStoreUrl;
+
 	@Test
 	void protectsNewEndpointsAndBatchSubmissionByDefault() throws Exception {
 		mockMvc.perform(get("/api/v1/mock/new-endpoint"))
@@ -54,6 +61,30 @@ class InvitationApiTests {
 		mockMvc.perform(get("/api/v1/mock/new-endpoint").cookie(invitationCookie()))
 				.andExpect(status().isOk())
 				.andExpect(content().string("protected"));
+	}
+
+	@Test
+	void rejectsTheDeletedInvitationWhileAnotherCookieStillWorks() throws Exception {
+		Cookie otherCookie = invitationCookie();
+		String token = "D".repeat(43);
+		Cookie cookie = new Cookie(InvitationAuthentication.COOKIE_NAME, token);
+		var jdbc = new JdbcTemplate(new DriverManagerDataSource(invitationStoreUrl, "sa", ""));
+		UUID id = UUID.randomUUID();
+		jdbc.update("""
+				insert into invitations (id, token_hash, expires_at)
+				values (?, ?, current_timestamp + interval '1' day)
+				""", id, InvitationAuthentication.hashToken(token));
+		String path = "/api/v1/mock/new-endpoint";
+		mockMvc.perform(get(path).cookie(cookie)).andExpect(status().isOk());
+
+		jdbc.update("delete from invitations where id = ?", id);
+
+		mockMvc.perform(get(path).cookie(cookie)).andExpect(status().isUnauthorized());
+		mockMvc.perform(post("/api/v1/mock/acc/batch").cookie(cookie)
+				.contentType("application/json").content("{}"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.message").value("Unauthorized"));
+		mockMvc.perform(get(path).cookie(otherCookie)).andExpect(status().isOk());
 	}
 
 	@ParameterizedTest
