@@ -13,6 +13,7 @@ servers:
 channels:
   transactionBatches:
     address: /api/v1/mock/txn/batches
+    description: The WebSocket handshake requires a valid, unexpired invitation cookie.
     messages:
       transactionBatch:
         $ref: '#/components/messages/TransactionBatch'

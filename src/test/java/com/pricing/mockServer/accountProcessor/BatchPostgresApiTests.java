@@ -46,6 +46,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import static com.pricing.mockServer.InvitationFixture.invitationCookie;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -138,7 +139,8 @@ class BatchPostgresApiTests {
 	void rejectsAcceptedIdentityWithoutChangingStoredWork(boolean changePayload) throws Exception {
 		UUID batchId = UUID.randomUUID();
 		String request = submission(batchId);
-		mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content(request)).andExpect(status().isAccepted());
 		initialization.update("update batch_outbox set processed = true where batch_id = ?", batchId);
 		List<List<Map<String, Object>>> accepted = storedWork();
@@ -150,7 +152,8 @@ class BatchPostgresApiTests {
 				.replace("00123.40", "different").replace("true", "false")
 				.replace("FEE001", "FEE003").replace("12.34", "56.78")
 				.replace("\"feeRequestId\": 7", "\"feeRequestId\": 9") : request;
-		mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content(repeated))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("BATCH_ALREADY_ACCEPTED"))
@@ -177,6 +180,7 @@ class BatchPostgresApiTests {
 					ready.countDown();
 					assertTrue(start.await(10, TimeUnit.SECONDS));
 					return mockMvc.perform(post("/api/v1/mock/acc/batch")
+							.cookie(invitationCookie())
 							.contentType(MediaType.APPLICATION_JSON).content(request)).andReturn();
 				}));
 			}
@@ -221,6 +225,7 @@ class BatchPostgresApiTests {
 	void acceptsCallerIdentityAfterStoringTheBatch() throws Exception {
 		UUID batchId = UUID.randomUUID();
 		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie())
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(submission(batchId)))
 				.andExpect(status().isAccepted())
@@ -326,7 +331,8 @@ class BatchPostgresApiTests {
 				for each row execute function repeat_fee_identity()
 				""");
 		try {
-			mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+			mockMvc.perform(post("/api/v1/mock/acc/batch")
+					.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 					.content(submission(UUID.randomUUID())))
 					.andExpect(status().isBadRequest())
 					.andExpect(jsonPath("$.code").value("INVALID_BATCH"))
@@ -357,7 +363,8 @@ class BatchPostgresApiTests {
 				for each row execute function invalidate_amount()
 				""");
 		try {
-			mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+			mockMvc.perform(post("/api/v1/mock/acc/batch")
+					.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 					.content(submission(UUID.randomUUID())))
 					.andExpect(status().isBadRequest())
 					.andExpect(jsonPath("$.code").value("INVALID_BATCH"))
@@ -375,7 +382,8 @@ class BatchPostgresApiTests {
 	@MethodSource("attributeScalars")
 	void preservesAttributeScalarMeaningInJpaAndJsonb(
 			String json, Object expected, String jsonType) throws Exception {
-		mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content(submission(UUID.randomUUID()).replace(
 						"\"value\": true", "\"value\": " + json)))
 				.andExpect(status().isAccepted());
@@ -400,7 +408,8 @@ class BatchPostgresApiTests {
 
 	@Test
 	void enforcesScalarMoneyUniquenessAndForeignKeyConstraintsInPostgres() throws Exception {
-		mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content(submission(UUID.randomUUID()))).andExpect(status().isAccepted());
 		Long accountId = jdbcTemplate.queryForObject("select id from accounts", Long.class);
 		for (String value : List.of("{}", "[]", "null")) {

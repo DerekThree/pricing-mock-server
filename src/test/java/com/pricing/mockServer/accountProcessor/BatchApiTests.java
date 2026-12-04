@@ -35,6 +35,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static com.pricing.mockServer.InvitationFixture.invitationCookie;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -152,6 +153,7 @@ class BatchApiTests {
 		void acceptsTheConfiguredLimitAndRejectsOneMoreWithoutStoringIt() throws Exception {
 			UUID batchId = UUID.randomUUID();
 			configuredMockMvc.perform(post("/api/v1/mock/acc/batch")
+					.cookie(invitationCookie())
 						.contentType(MediaType.APPLICATION_JSON).content(submission(batchId, 5000)))
 					.andExpect(status().isAccepted())
 					.andExpect(jsonPath("$.batchId").value(batchId.toString()));
@@ -179,6 +181,7 @@ class BatchApiTests {
 					""", Integer.class));
 
 			configuredMockMvc.perform(post("/api/v1/mock/acc/batch")
+					.cookie(invitationCookie())
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(submission(UUID.randomUUID(), 5001)))
 					.andExpect(status().isBadRequest())
@@ -201,7 +204,8 @@ class BatchApiTests {
 					}'
 					""");
 			try {
-				configuredMockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+				configuredMockMvc.perform(post("/api/v1/mock/acc/batch")
+						.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 							.content(submission(UUID.randomUUID(), 5000)))
 						.andExpect(status().isServiceUnavailable())
 						.andExpect(jsonPath("$.code").value("ACCOUNT_STORE_UNAVAILABLE"));
@@ -224,7 +228,8 @@ class BatchApiTests {
 				   "fees": [{"feeRequestId": 7, "code": "FEE002"}]}
 				]
 				""";
-		mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content("{\"batchId\":\"" + UUID.randomUUID() + "\"," + accounts + "}"))
 				.andExpect(status().isAccepted());
 		assertRowCounts(1, 2, 0, 2);
@@ -235,11 +240,13 @@ class BatchApiTests {
 				""", String.class));
 		assertEquals(2, jdbcTemplate.queryForObject(
 				"select count(distinct id) from fee_requests where fee_request_id = 7", Integer.class));
-		mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content("{\"batchId\":\"" + UUID.randomUUID() + "\"," + accounts + "}"))
 				.andExpect(status().isAccepted());
 		assertRowCounts(2, 4, 0, 4);
-		mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content("{\"batchId\":\"" + UUID.randomUUID() + "\","
 						+ accounts.replace("ACC002", "ACC001") + "}"))
 				.andExpect(status().isBadRequest())
@@ -276,7 +283,8 @@ class BatchApiTests {
 				}'
 				""");
 		try {
-			mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+			mockMvc.perform(post("/api/v1/mock/acc/batch")
+					.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 						.content(submission(UUID.randomUUID())))
 					.andExpect(status().isServiceUnavailable())
 					.andExpect(jsonPath("$.code").value("ACCOUNT_STORE_UNAVAILABLE"));
@@ -292,7 +300,8 @@ class BatchApiTests {
 		try {
 			dataSource.setPassword("incorrect");
 			dataSource.getHikariPoolMXBean().softEvictConnections();
-			mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+			mockMvc.perform(post("/api/v1/mock/acc/batch")
+					.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 					.content(submission(UUID.randomUUID())))
 					.andExpect(status().isServiceUnavailable())
 					.andExpect(jsonPath("$.code").value("ACCOUNT_STORE_UNAVAILABLE"))
@@ -309,7 +318,8 @@ class BatchApiTests {
 
 	@Test
 	void rejectsMissingRequiredAttributesBeforeStoringAnyRows() throws Exception {
-		mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content(submission(UUID.randomUUID()).replace("""
 				    "attributes": [
 				      {"code": "BALANCE", "value": 12345678901234567890.123456789},
@@ -326,7 +336,8 @@ class BatchApiTests {
 	@MethodSource("recordErrors")
 	void identifiesTheInvalidRecordInTheMessage(
 			String scenario, String request, List<String> details) throws Exception {
-		var response = mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		var response = mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content(request))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("INVALID_BATCH"));
@@ -340,7 +351,8 @@ class BatchApiTests {
 	@MethodSource("invalidRequests")
 	void rejectsInvalidSubmissionsWithoutStoringAnyRows(
 			String scenario, String request, String message) throws Exception {
-		mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content(request))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("INVALID_BATCH"))
@@ -352,7 +364,8 @@ class BatchApiTests {
 	@ParameterizedTest
 	@ValueSource(strings = {"0", "0.01", "12.3400", "12345678901234567890.12"})
 	void preservesAcceptedMonetaryValuesAndOmittedAmounts(String amount) throws Exception {
-		mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content(submission(UUID.randomUUID()).replace(
 						"\"transactionAmount\": 12.34", "\"transactionAmount\": " + amount)))
 				.andExpect(status().isAccepted());
@@ -368,14 +381,16 @@ class BatchApiTests {
 	@Test
 	void leavesRequiredAttributeAndConfiguredTypeChecksToEvaluation() throws Exception {
 		String request = submission(UUID.randomUUID()).replace("FEE002", "FEE001");
-		mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content(request))
 				.andExpect(status().isAccepted());
 		assertEquals(2, jdbcTemplate.queryForObject(
 				"select count(*) from account_attributes where code = 'BALANCE'", Integer.class));
 		assertEquals(2, jdbcTemplate.queryForObject(
 				"select count(*) from fee_requests where code = 'FEE001'", Integer.class));
-		mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content(submission(UUID.randomUUID()).replace("""
 				    "attributes": [
 				      {"code": "BALANCE", "value": 12345678901234567890.123456789},
@@ -397,7 +412,8 @@ class BatchApiTests {
 			"fee_requests, fee_request_id", "fee_requests, code"
 	})
 	void enforcesRequiredStoredValuesInPostgres(String table, String column) throws Exception {
-		mockMvc.perform(post("/api/v1/mock/acc/batch").contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/mock/acc/batch")
+				.cookie(invitationCookie()).contentType(MediaType.APPLICATION_JSON)
 				.content(submission(UUID.randomUUID())))
 				.andExpect(status().isAccepted());
 		DataIntegrityViolationException failure = assertThrows(DataIntegrityViolationException.class,

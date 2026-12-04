@@ -40,11 +40,24 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Run mock-server tests and build
+      - name: Check out shared invitation authentication
+        uses: actions/checkout@v5
+        with:
+          repository: DerekThree/pricing-backend
+          ref: main
+          path: pricing-backend
+          sparse-checkout: /invitation-auth/
+          sparse-checkout-cone-mode: false
+
+      - name: Install shared invitation authentication
         working-directory: pricing-mock-server
         run: |
           chmod +x ./mvnw
-          ./mvnw clean verify
+          ./mvnw -f ../pricing-backend/invitation-auth/pom.xml clean install
+
+      - name: Run mock-server tests and build
+        working-directory: pricing-mock-server
+        run: ./mvnw clean verify
 
       - name: Build Docker image
         run: docker build -f pricing-mock-server/Dockerfile -t pricing-mock-server:ci .

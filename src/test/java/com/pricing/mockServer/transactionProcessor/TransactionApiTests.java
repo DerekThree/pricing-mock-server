@@ -6,6 +6,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
+import java.net.http.WebSocketHandshakeException;
 import java.nio.charset.StandardCharsets;
 import java.sql.DriverManager;
 import java.sql.SQLTransientConnectionException;
@@ -16,6 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -37,21 +39,26 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.WebSocketSessionDecorator;
 import tools.jackson.databind.json.JsonMapper;
 
+import static com.pricing.mockServer.InvitationFixture.invitationCookie;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+		properties = "dashboard.origin=https://dashboard.example")
 class TransactionApiTests {
 
 	private static final String RECOMMENDATIONS = initializeRecommendations();
@@ -94,6 +101,16 @@ class TransactionApiTests {
 		recommendations.update("delete from fee_request_recommendations");
 		recommendations.update("delete from account_recommendations");
 		recommendations.update("delete from recommendation_outbox");
+	}
+
+	@Test
+	void rejectsAWebSocketHandshakeWithoutAnInvitation() {
+		var failure = assertThrows(CompletionException.class, () -> client.newWebSocketBuilder()
+				.header("Origin", "https://dashboard.example")
+				.buildAsync(URI.create("ws://localhost:" + port + "/api/v1/mock/txn/batches"),
+						new WebSocket.Listener() {}).join());
+		assertThat(failure.getCause()).isInstanceOfSatisfying(WebSocketHandshakeException.class,
+				handshake -> assertThat(handshake.getResponse().statusCode()).isEqualTo(401));
 	}
 
 	@Test
@@ -271,37 +288,49 @@ class TransactionApiTests {
 	@Test
 	void deliversEveryStoredOutcomeTogetherWithoutChangingRecommendations() throws Exception {
 		UUID batchId = UUID.randomUUID();
-		recommendations.update("insert into recommendation_outbox values (?, false)", batchId);
-		recommendations.update("""
-				insert into account_recommendations
-				(id, batch_id, account_number, status, pricing_plan_code)
-				values (10, ?, '10000009', 'OK', 'STANDARD'),
-				       (20, ?, '10000001', 'OK', 'PREMIUM'),
-				       (30, ?, '10000008', 'BRANCH_NOT_FOUND', null),
-				       (40, ?, '10000002', 'REGION_NOT_FOUND', null),
-				       (50, ?, '10000007', 'PLAN_NOT_FOUND', null),
-				       (60, ?, '10000003', 'DUPLICATE_ATTRIBUTE', null),
-				       (70, ?, '10000006', 'INVALID_ATTRIBUTE_TYPE', null),
-				       (80, ?, '10000004', 'MISSING_ATTRIBUTE', null),
-				       (90, ?, '10000005', 'ERROR', null)
-				""", batchId, batchId, batchId, batchId, batchId, batchId, batchId, batchId, batchId);
-		recommendations.update("""
-				insert into fee_request_recommendations (id, account_id, fee_request_id, status, amount)
-				values (10, 10, 9, 'CHARGED', 123456789.25), (20, 10, 2, 'WAIVED', null),
-				       (30, 10, 8, 'FEE_NOT_FOUND', null), (40, 10, 3, 'MISSING_TRANSACTION', null),
-				       (50, 10, 7, 'INVALID_TRANSACTION_AMOUNT', null),
-				       (60, 10, 4, 'INVALID_ELIGIBILITY_CONDITION', null),
-				       (70, 10, 6, 'ERROR', null), (80, 20, 9, 'CHARGED', 0),
-				       (90, 20, 2, 'WAIVED', null)
-				""");
-		recommendations.update("""
-				insert into recommendation_eligibility_reasons
-				values (20, 'LOYALTY'), (20, 'BALANCE')
-				""");
-		List<List<Map<String, Object>>> stored = storedRecommendations();
+		CountDownLatch registered = new CountDownLatch(1);
+		doAnswer(invocation -> {
+			invocation.callRealMethod();
+			registered.countDown();
+			return null;
+		}).when(transactionWebSocketHandler).afterConnectionEstablished(any());
 		BlockingQueue<String> messages = new LinkedBlockingQueue<>();
 		WebSocket socket = connect(messages);
 		try {
+			assertThat(registered.await(5, TimeUnit.SECONDS)).as("WebSocket registered").isTrue();
+			var fixtureTransaction = new TransactionTemplate(
+					new DataSourceTransactionManager(recommendations.getDataSource()));
+			var stored = fixtureTransaction.execute(status -> {
+				recommendations.update("insert into recommendation_outbox values (?, false)", batchId);
+				recommendations.update("""
+						insert into account_recommendations
+						(id, batch_id, account_number, status, pricing_plan_code)
+						values (10, ?, '10000009', 'OK', 'STANDARD'),
+						       (20, ?, '10000001', 'OK', 'PREMIUM'),
+						       (30, ?, '10000008', 'BRANCH_NOT_FOUND', null),
+						       (40, ?, '10000002', 'REGION_NOT_FOUND', null),
+						       (50, ?, '10000007', 'PLAN_NOT_FOUND', null),
+						       (60, ?, '10000003', 'DUPLICATE_ATTRIBUTE', null),
+						       (70, ?, '10000006', 'INVALID_ATTRIBUTE_TYPE', null),
+						       (80, ?, '10000004', 'MISSING_ATTRIBUTE', null),
+						       (90, ?, '10000005', 'ERROR', null)
+						""", batchId, batchId, batchId, batchId, batchId, batchId, batchId, batchId, batchId);
+				recommendations.update("""
+						insert into fee_request_recommendations
+						(id, account_id, fee_request_id, status, amount)
+						values (10, 10, 9, 'CHARGED', 123456789.25), (20, 10, 2, 'WAIVED', null),
+						       (30, 10, 8, 'FEE_NOT_FOUND', null), (40, 10, 3, 'MISSING_TRANSACTION', null),
+						       (50, 10, 7, 'INVALID_TRANSACTION_AMOUNT', null),
+						       (60, 10, 4, 'INVALID_ELIGIBILITY_CONDITION', null),
+						       (70, 10, 6, 'ERROR', null), (80, 20, 9, 'CHARGED', 0),
+						       (90, 20, 2, 'WAIVED', null)
+						""");
+				recommendations.update("""
+						insert into recommendation_eligibility_reasons
+						values (20, 'LOYALTY'), (20, 'BALANCE')
+						""");
+				return storedRecommendations();
+			});
 			assertThat(wakeUp().statusCode()).isEqualTo(202);
 			String message = messages.poll(5, TimeUnit.SECONDS);
 			assertThat(message).isNotNull();
@@ -597,7 +626,10 @@ class TransactionApiTests {
 	}
 
 	private WebSocket connect(BlockingQueue<String> messages) {
+		var cookie = invitationCookie();
 		return client.newWebSocketBuilder()
+				.header("Origin", "https://dashboard.example")
+				.header("Cookie", cookie.getName() + "=" + cookie.getValue())
 				.buildAsync(URI.create("ws://localhost:" + port + "/api/v1/mock/txn/batches"),
 						new WebSocket.Listener() {
 							private final StringBuilder message = new StringBuilder();

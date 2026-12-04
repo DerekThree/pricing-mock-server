@@ -4,8 +4,10 @@ Spring Boot Mock Server. The Mock Account Processor accepts Pricing Batches at
 `POST /api/v1/mock/acc/batch`, storing the complete submission and pending Batch Outbox row in one
 transaction before returning `202` with `batchId` and an acceptance message.
 
-The Transaction Processor wake-up endpoint is `POST /api/v1/mock/txn/wake`.
-Both processors share the `/api/v1/mock/*` routing prefix.
+The private Transaction Processor wake-up endpoint is `POST /api/v1/mock/txn/wake`.
+Browser requests to the Mock Server require a valid invitation cookie, including account
+submissions and the Transaction Processor WebSocket handshake. Health checks, GET requests
+for API documentation, and the private wake-up are exempt.
 
 The controller delegates to `AccountService`, which validates submissions and owns the transaction.
 Existing Account Store entities and value conversion classes are grouped in `accountStore`,
@@ -68,8 +70,8 @@ Recommendation rows are retained unchanged.
 Both are published as static resources. The Dashboard generates its message models from this
 schema; persistence entities and Engine executable classes are not the wire contract.
 
-Configure `RECOMMENDATION_STORE_URL`, `RECOMMENDATION_STORE_USERNAME`, and
-`RECOMMENDATION_STORE_PASSWORD`, following the Engine's environment naming. Defaults target
+Configure `RECOMMENDATION_STORE_URL`, `RECOMMEND_MOCK_USERNAME`, and
+`RECOMMEND_MOCK_PASSWORD`. Defaults target
 `jdbc:postgresql://localhost:5432/recommendationdb` with the existing
 `recommendationdb_txn_processor` login and local password `recommendationpass`.
 The Engine owns migrations and grants; this consumer validates the schema without migrating it.
@@ -114,32 +116,20 @@ include the HTTP status or exception reason; retry warnings include the delay.
 
 ## Local database
 
-Use a PostgreSQL database separate from the Pricing Store.
-The main repository's `deploy/local/compose.yaml` hosts both databases in one PostgreSQL container
-and starts all four application containers. Run `deploy/setup.ps1` from that repository for local
-or AWS startup. Local passwords are stored in `deploy/local/.env`; `ACCOUNT_PASSWORD` is used by
-this server. The shared initialization script creates `accountdb` and `accountuser` before startup.
+Engine initializes the Account Store and its runtime logins before Mock Server starts. The
+main repository's `deploy/local/compose.yaml` runs PostgreSQL and all four applications.
+Run `deploy/setup.ps1` from that repository. The local Account Store password for Mock Server
+is `ACCOUNT_MOCK_PASSWORD` in `deploy/local/.env`.
 
-For local development, an administrator can create its application login and database:
-
-```sql
-create role accountuser login password 'accountpass';
-create database accountdb owner accountuser;
-```
-
-The application login owns the database and objects it creates. It needs schema usage and
-creation, table read/insert access, sequence access for generated identities, and permission
-to change its schema through migrations. Flyway and runtime connections share this login;
-there is no separate migration user. These example credentials are local development defaults.
-
-Configure `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and
-`SPRING_DATASOURCE_PASSWORD` for another Account Store. Defaults are
-`jdbc:postgresql://localhost:5432/accountdb`, `accountuser`, and `accountpass`.
-Flyway creates the schema; Hibernate validates it and does not generate it at runtime.
+Configure `SPRING_DATASOURCE_URL`, `ACCOUNT_MOCK_USERNAME`, and `ACCOUNT_MOCK_PASSWORD`
+for another Account Store. Defaults are
+`jdbc:postgresql://localhost:5432/accountdb`, `accountdb_mock_server`, and `accountpass`.
+Hibernate validates the existing schema on startup.
 
 From this directory:
 
 ```powershell
+.\mvnw.cmd -f ../pricing-backend/invitation-auth/pom.xml clean install
 .\mvnw.cmd spring-boot:run
 ```
 
@@ -147,10 +137,14 @@ The default port is `8081` (`SERVER_PORT` overrides it). The provider-owned cont
 `openapi.yaml`, served at `/openapi.yaml`, with Swagger UI at `/docs`. Maven generates API
 interfaces and models in `com.pricing.mockServer.generated`, independently of the backend.
 
-The Dockerfile follows the Backend's Java 21 multistage Maven build. `GET /actuator/health`
-reports application/database health without exposing internal details. Compose and AWS use
-this endpoint for health checks. In AWS, a one-off Fargate task initializes the Account Store
-on the existing RDS instance before this service starts; ECS supplies its password from Secrets Manager.
+The Dockerfile installs the shared module from the sibling Backend checkout before packaging
+Mock Server. `GET /actuator/health` reports application and database health. Compose and AWS
+use this endpoint for health checks.
+
+Configure the read-only Pricing Store connection with `INVITATION_STORE_URL`,
+`INVITE_MOCK_USERNAME`, and `INVITE_MOCK_PASSWORD`. Its default login is
+`pricingdb_mock_server`. Engine provisions the login and grants it access to invitations.
+Set `DASHBOARD_ORIGIN` to the public HTTPS Dashboard origin in AWS.
 
 ## Account Store
 

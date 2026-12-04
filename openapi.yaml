@@ -15,7 +15,8 @@ paths:
       tags: [Transaction]
       operationId: wakeUp
       summary: Signal that recommendations may be available
-      description: Bodyless wake-up; pending batches are discovered from the Recommendation Store.
+      description: >-
+        Private, bodyless wake-up. Pending batches are discovered from the Recommendation Store.
       responses:
         '202':
           description: Wake-up acknowledged; processing proceeds asynchronously.
@@ -24,6 +25,8 @@ paths:
       tags: [Batch]
       operationId: postBatch
       summary: Accept a Pricing Batch after durable commit
+      security:
+        - invitationCookie: []
       requestBody:
         required: true
         content:
@@ -48,6 +51,12 @@ paths:
               example:
                 code: INVALID_BATCH
                 message: Pricing Batch exceeds the limit of 100,000 accounts (100,001 submitted).
+        '401':
+          description: A valid, unexpired invitation cookie is required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: >-
             BATCH_ALREADY_ACCEPTED. This batch ID has already been accepted, regardless of
@@ -62,6 +71,11 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
 components:
+  securitySchemes:
+    invitationCookie:
+      type: apiKey
+      in: cookie
+      name: invitation
   responses:
     Error:
       description: Descriptive submission error
