@@ -655,7 +655,7 @@ class TransactionApiTests {
 
 	private HttpResponse<String> wakeUp() throws Exception {
 		return client.send(HttpRequest.newBuilder(
-				URI.create("http://localhost:" + port + "/api/v1/mock/txn/wake"))
+				URI.create("http://localhost:" + port + "/api/v1/txn/wake"))
 				.timeout(Duration.ofSeconds(3)).POST(HttpRequest.BodyPublishers.noBody()).build(),
 				HttpResponse.BodyHandlers.ofString());
 	}

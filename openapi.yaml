@@ -10,7 +10,7 @@ tags:
   - name: Batch
   - name: Transaction
 paths:
-  /api/v1/mock/txn/wake:
+  /api/v1/txn/wake:
     post:
       tags: [Transaction]
       operationId: wakeUp

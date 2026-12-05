@@ -120,8 +120,8 @@ class InvitationApiTests {
 
 	@Test
 	void acceptsAnInternalWakeUpWithoutACookie() throws Exception {
-		mockMvc.perform(post("/api/v1/mock/txn/wake")).andExpect(status().isAccepted());
-		mockMvc.perform(get("/api/v1/mock/txn/wake")).andExpect(status().isUnauthorized());
+		mockMvc.perform(post("/api/v1/txn/wake")).andExpect(status().isAccepted());
+		mockMvc.perform(get("/api/v1/txn/wake")).andExpect(status().isUnauthorized());
 	}
 
 	@RestController

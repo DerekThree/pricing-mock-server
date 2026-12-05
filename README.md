@@ -4,7 +4,7 @@ Spring Boot Mock Server. The Mock Account Processor accepts Pricing Batches at
 `POST /api/v1/mock/acc/batch`, storing the complete submission and pending Batch Outbox row in one
 transaction before returning `202` with `batchId` and an acceptance message.
 
-The private Transaction Processor wake-up endpoint is `POST /api/v1/mock/txn/wake`.
+The private Transaction Processor wake-up endpoint is `POST /api/v1/txn/wake`.
 Browser requests to the Mock Server require a valid invitation cookie, including account
 submissions and the Transaction Processor WebSocket handshake. Health checks, GET requests
 for API documentation, and the private wake-up are exempt.
@@ -58,7 +58,7 @@ models. The path `POST /api/v1/mock/acc/batch` is the supported v1 submission co
 ## Transaction Processor Transaction Batches
 
 The Transaction Processor runs in this Mock Server alongside the Account Processor.
-`POST /api/v1/mock/txn/wake` is bodyless and returns an empty `202` before processing completes.
+`POST /api/v1/txn/wake` is bodyless and returns an empty `202` before processing completes.
 On startup or restart and each wake-up, it drains pending Recommendation Outbox batches serially.
 For each batch, it maps stored recommendations into one complete `TransactionBatch`. It attempts
 live delivery once to the connected Dashboard at `/api/v1/mock/txn/batches`, or skips delivery
@@ -70,8 +70,8 @@ Recommendation rows are retained unchanged.
 Both are published as static resources. The Dashboard generates its message models from this
 schema; persistence entities and Engine executable classes are not the wire contract.
 
-Configure `RECOMMENDATION_STORE_URL`, `RECOMMEND_MOCK_USERNAME`, and
-`RECOMMEND_MOCK_PASSWORD`. Defaults target
+Configure `RECOMMEND_DB_URL`, `RECOMMEND_DB_MOCK_USER`, and
+`RECOMMEND_DB_MOCK_PASSWORD`. Defaults target
 `jdbc:postgresql://localhost:5432/recommendationdb` with the existing
 `recommendationdb_txn_processor` login and local password `recommendationpass`.
 The Engine owns migrations and grants; this consumer validates the schema without migrating it.
@@ -94,7 +94,7 @@ The submission returns `202` without waiting for the consumer or delivery retrie
 
 | Configuration variable | Default | Purpose |
 | --- | --- | --- |
-| `ENGINE_WAKE_UP_URL` | `http://localhost:8082/api/v1/work-available` | Consumer endpoint |
+| `ENGINE_WAKE_UP_URL` | `http://localhost:8082/api/v1/wake` | Consumer endpoint |
 | `PRICING_ENGINE_MAX_ATTEMPTS` | `3` | Total requests, including the initial attempt |
 | `PRICING_ENGINE_HTTP_TIMEOUT` | `2s` | Connection and response-read timeout |
 | `PRICING_ENGINE_RETRY_DELAY` | `1s` | Delay between failed attempts |
@@ -119,9 +119,9 @@ include the HTTP status or exception reason; retry warnings include the delay.
 Engine initializes the Account Store and its runtime logins before Mock Server starts. The
 main repository's `deploy/local/compose.yaml` runs PostgreSQL and all four applications.
 Run `deploy/setup.ps1` from that repository. The local Account Store password for Mock Server
-is `ACCOUNT_MOCK_PASSWORD` in `deploy/local/.env`.
+is `ACCOUNT_DB_MOCK_PASSWORD` in `deploy/local/.env`.
 
-Configure `SPRING_DATASOURCE_URL`, `ACCOUNT_MOCK_USERNAME`, and `ACCOUNT_MOCK_PASSWORD`
+Configure `ACCOUNT_DB_URL`, `ACCOUNT_DB_MOCK_USER`, and `ACCOUNT_DB_MOCK_PASSWORD`
 for another Account Store. Defaults are
 `jdbc:postgresql://localhost:5432/accountdb`, `accountdb_mock_server`, and `accountpass`.
 Hibernate validates the existing schema on startup.
@@ -141,8 +141,8 @@ The Dockerfile installs the shared module from the sibling Backend checkout befo
 Mock Server. `GET /actuator/health` reports application and database health. Compose and AWS
 use this endpoint for health checks.
 
-Configure the read-only Pricing Store connection with `INVITATION_STORE_URL`,
-`INVITE_MOCK_USERNAME`, and `INVITE_MOCK_PASSWORD`. Its default login is
+Configure the read-only Pricing Store connection with `PRICING_DB_URL`,
+`PRICING_DB_MOCK_USER`, and `PRICING_DB_MOCK_PASSWORD`. Its default login is
 `pricingdb_mock_server`. Engine provisions the login and grants it access to invitations.
 Set `DASHBOARD_ORIGIN` to the public HTTPS Dashboard origin in AWS.
 
